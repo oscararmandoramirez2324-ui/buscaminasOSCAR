@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-select=none">
+    <title>Minesweeper Modern</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --primary: #3b82f6;
+            --accent: #10b981;
+            --danger: #ef4444;
+            --text: #f8fafc;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            touch-action: manipulation;
+        }
+
+        /* Estética App Store */
+        .app-card {
+            background: var(--surface);
+            padding: 24px;
+            border-radius: 28px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+            width: 95%;
+            max-width: 450px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .stats-container {
+            display: flex;
+            gap: 10px;
+        }
+
+        .stat-box {
+            background: rgba(15, 23, 42, 0.6);
+            padding: 8px 15px;
+            border-radius: 12px;
+            font-weight: 600;
+            border: 1px solid rgba(255,255,255,0.1);
+            font-family: 'Courier New', monospace;
+            color: var(--accent);
+        }
+
+        /* Controles de dificultad */
+        .difficulty-picker {
+            display: flex;
+            gap: 5px;
+            margin-bottom: 20px;
+            background: rgba(0,0,0,0.2);
+            padding: 5px;
+            border-radius: 14px;
+        }
+
+        .diff-btn {
+            flex: 1;
+            padding: 8px;
+            font-size: 12px;
+            border-radius: 10px;
+            background: transparent;
+            color: #94a3b8;
+            border: none;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        .diff-btn.active {
+            background: var(--primary);
+            color: white;
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+        }
+
+        /* Tablero */
+        #board {
+            display: grid;
+            gap: 4px;
+            margin: 0 auto;
+            background: #334155;
+            padding: 6px;
+            border-radius: 12px;
+            user-select: none;
+        }
+
+        .cell {
+            width: 100%;
+            aspect-ratio: 1/1;
+            background: #475569;
+            border-radius: 4px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: 800;
+            cursor: pointer;
+            transition: all 0.1s cubic-bezier(0.4, 0, 0.2, 1);
+            font-size: clamp(14px, 4vw, 20px);
+        }
+
+        .cell:active {
+            transform: scale(0.9);
+        }
+
+        .cell.revealed {
+            background: #cbd5e1;
+            color: #1e293b;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .cell.mine { background: var(--danger); }
+        .cell.flag { background: #f59e0b; }
+
+        /* Colores para los números */
+        .n-1 { color: #2563eb; }
+        .n-2 { color: #059669; }
+        .n-3 { color: #dc2626; }
+        .n-4 { color: #7c3aed; }
+
+        .btn-main {
+            width: 100%;
+            margin-top: 20px;
+            padding: 14px;
+            border-radius: 16px;
+            border: none;
+            background: var(--primary);
+            color: white;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #1d4ed8;
+        }
+
+        .btn-main:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #1d4ed8;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-card">
+    <div class="header">
+        <h2 style="margin:0; font-size: 22px;">Minesweeper</h2>
+        <div class="stats-container">
+            <div class="stat-box">🚩 <span id="minesCount">10</span></div>
+            <div class="stat-box">⏱ <span id="timer">000</span></div>
+        </div>
+    </div>
+
+    <div class="difficulty-picker">
+        <button class="diff-btn active" onclick="setDiff(8, 8, 10, this)">FÁCIL</button>
+        <button class="diff-btn" onclick="setDiff(10, 10, 20, this)">MEDIO</button>
+        <button class="diff-btn" onclick="setDiff(12, 12, 35, this)">DIFÍCIL</button>
+    </div>
+
+    <div id="board"></div>
+
+    <button class="btn-main" onclick="initGame()">NUEVA PARTIDA</button>
+</div>
+
+<script>
+    let config = { rows: 8, cols: 8, mines: 10 };
+    let mineLocations = new Set();
+    let revealed = new Set();
+    let flags = new Set();
+    let isGameOver = false;
+    let timerInterval;
+    let time = 0;
+
+    function setDiff(r, c, m, btn) {
+        config = { rows: r, cols: c, mines: m };
+        document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        initGame();
+    }
+
+    function initGame() {
+        const boardElem = document.getElementById('board');
+        boardElem.style.gridTemplateColumns = `repeat(${config.cols}, 1fr)`;
+        boardElem.innerHTML = '';
+        
+        mineLocations.clear();
+        revealed.clear();
+        flags.clear();
+        isGameOver = false;
+        clearInterval(timerInterval);
+        time = 0;
+        document.getElementById('timer').textContent = "000";
+        document.getElementById('minesCount').textContent = config.mines;
+
+        // Crear Minas
+        while(mineLocations.size < config.mines) {
+            mineLocations.add(Math.floor(Math.random() * (config.rows * config.cols)));
+        }
+
+        // Crear Celdas
+        for(let i=0; i < config.rows * config.cols; i++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            cell.dataset.index = i;
+            
+            // Eventos para móvil y PC
+            cell.addEventListener('click', () => handleCellClick(i));
+            cell.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                handleRightClick(i);
+            });
+            
+            boardElem.appendChild(cell);
+        }
+        startTimer();
+    }
+
+    function startTimer() {
+        timerInterval = setInterval(() => {
+            time++;
+            document.getElementById('timer').textContent = time.toString().padStart(3, '0');
+        }, 1000);
+    }
+
+    function handleCellClick(index) {
+        if(isGameOver || revealed.has(index) || flags.has(index)) return;
+
+        if(mineLocations.has(index)) {
+            gameOver(false);
+            return;
+        }
+
+        reveal(index);
+        checkWin();
+    }
+
+    function handleRightClick(index) {
+        if(isGameOver || revealed.has(index)) return;
+        const cell = document.querySelector(`[data-index="${index}"]`);
+        
+        if(flags.has(index)) {
+            flags.delete(index);
+            cell.textContent = "";
+            cell.classList.remove('flag');
+        } else {
+            if(flags.size < config.mines) {
+                flags.add(index);
+                cell.textContent = "🚩";
+                cell.classList.add('flag');
+            }
+        }
+        document.getElementById('minesCount').textContent = config.mines - flags.size;
+    }
+
+    function reveal(index) {
+        if(revealed.has(index)) return;
+        revealed.add(index);
+
+        const cell = document.querySelector(`[data-index="${index}"]`);
+        const count = getMineCount(index);
+        
+        cell.classList.add('revealed');
+        
+        if(count > 0) {
+            cell.textContent = count;
+            cell.classList.add(`n-${count}`);
+        } else {
+            const neighbors = getNeighbors(index);
+            neighbors.forEach(n => reveal(n));
+        }
+    }
+
+    function getMineCount(index) {
+        return getNeighbors(index).filter(n => mineLocations.has(n)).length;
+    }
+
+    function getNeighbors(index) {
+        const neighbors = [];
+        const r = Math.floor(index / config.cols);
+        const c = index % config.cols;
+
+        for(let i=-1; i<=1; i++) {
+            for(let j=-1; j<=1; j++) {
+                const nr = r + i;
+                const nc = c + j;
+                if(nr >= 0 && nr < config.rows && nc >= 0 && nc < config.cols) {
+                    neighbors.push(nr * config.cols + nc);
+                }
+            }
+        }
+        return neighbors;
+    }
+
+    function checkWin() {
+        if(revealed.size === (config.rows * config.cols) - config.mines) {
+            gameOver(true);
+        }
+    }
+
+    function gameOver(win) {
+        isGameOver = true;
+        clearInterval(timerInterval);
+        
+        mineLocations.forEach(m => {
+            const cell = document.querySelector(`[data-index="${m}"]`);
+            cell.classList.add('revealed', 'mine');
+            cell.textContent = "💣";
+        });
+
+        setTimeout(() => {
+            alert(win ? "🏆 ¡VICTORIA! Eres un experto." : "💥 BOOM! Juego terminado.");
+        }, 100);
+    }
+
+    initGame();
+</script>
+</body>
+</html>
